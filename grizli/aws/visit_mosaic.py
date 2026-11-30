@@ -512,6 +512,7 @@ def process_subtile(
                 object_path=object_path,
                 subtile_prefix=subtile_prefix,
                 filter=filter,
+                driz=driz,
                 ext=ext,
             ).lower()
 
@@ -566,6 +567,7 @@ def process_subtile(
 
         local_files = {}
         open_files = {}
+
         for ext in ["sci", "wht", "var"]:
             s3_assoc = s3url.format(
                 version=version,
