@@ -376,7 +376,7 @@ def get_subtile_cutout_wcs(
     return out
 
 
-def run_one_subtile(row=None, sync=True, clean=False, **kwargs):
+def run_one_subtile(row=None, sync=True, clean=False, append=True, **kwargs):
     """
     Run one subtile from the queue
     """
@@ -416,6 +416,7 @@ def run_one_subtile(row=None, sync=True, clean=False, **kwargs):
         filter=row["filter"],
         clean=clean,
         sync=sync,
+        append=append,
         avoid_overlap=True,
     )
 
@@ -430,6 +431,7 @@ def process_subtile(
     avoid_overlap=True,
     clean=False,
     sync=True,
+    append=True,
     **kwargs,
 ):
 
@@ -440,6 +442,7 @@ def process_subtile(
         SELECT * FROM assoc_mosaic_combine
         WHERE subtile_prefix = '{subtile_prefix}'
         AND filter = '{filter}'
+        AND status in (0, 1, 2)
     """
     )
 
@@ -468,6 +471,13 @@ def process_subtile(
     local_file = os.path.basename(remote_file)
 
     complete = tile_rows["status"] == 2
+
+    if not append:
+        msg = f"process_subtile: {local_file} restart (Nold={complete.sum()})"
+        utils.log_comment(utils.LOGFILE, msg, verbose=True)
+
+        complete = np.zeros(len(tile_rows), dtype=bool)
+
     nold = complete.sum()
     nnew = (~complete).sum()
 
