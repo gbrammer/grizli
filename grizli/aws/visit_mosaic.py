@@ -321,6 +321,7 @@ def initialize_table():
             subtile_prefix=row["subtile_prefix"],
             filter=row["filter"],
             clean=True,
+            sync=True,
             avoid_overlap=True,
         )
 
@@ -375,7 +376,7 @@ def get_subtile_cutout_wcs(
     return out
 
 
-def run_one_subtile(row=None):
+def run_one_subtile(row=None, sync=True, clean=False, **kwargs):
     """
     Run one subtile from the queue
     """
@@ -413,7 +414,8 @@ def run_one_subtile(row=None):
     result = process_subtile(
         subtile_prefix=row["subtile_prefix"],
         filter=row["filter"],
-        clean=True,
+        clean=clean,
+        sync=sync,
         avoid_overlap=True,
     )
 
@@ -427,6 +429,8 @@ def process_subtile(
     count_only=False,
     avoid_overlap=True,
     clean=False,
+    sync=True,
+    **kwargs,
 ):
 
     from msaexp.cloud.utils import download_from_s3, upload_to_s3
@@ -442,13 +446,22 @@ def process_subtile(
     bucket = "grizli-v2"
     object_path = f"assoc_mosaic/combined/{version}/{tile_rows['tile'][0]}"
 
-    s3_path = "s3://{bucket}/{object_path}/{subtile_prefix}-{filter}_drc_{ext}.fits.gz"
+    if filter.lower() in [
+        'f560w', 'f770w', 'f1000w', 'f1130w', 'f1280w',
+        'f1500w', 'f1800w', 'f2100w', 'f2550w'
+    ]:
+        driz = 'drz'
+    else:
+        driz = 'drc'
+
+    s3_path = "s3://{bucket}/{object_path}/{subtile_prefix}-{filter}_{driz}_{ext}.fits.gz"
 
     remote_file = s3_path.format(
         bucket=bucket,
         object_path=object_path,
         subtile_prefix=subtile_prefix,
         filter=filter,
+        driz=driz,
         ext="sci",
     ).lower()
 
@@ -461,6 +474,9 @@ def process_subtile(
     msg = f"process_subtile: {local_file} Nold = {nold}  Nnew = {nnew}"
     utils.log_comment(utils.LOGFILE, msg, verbose=True)
 
+    # print(f"xxx sync={sync} clean={clean}")
+    # return True
+
     if (~complete).sum() == 0:
         return tile_rows
     elif count_only:
@@ -472,15 +488,16 @@ def process_subtile(
         utils.log_comment(utils.LOGFILE, msg, verbose=True)
         return tile_rows
 
-    db.execute(
-        f"""
-        UPDATE assoc_mosaic_combine
-        SET status=1, ctime={time.time()}
-        WHERE subtile_prefix = '{subtile_prefix}'
-        AND filter = '{filter}'
-        AND assoc_name in ({','.join(db.quoted_strings(tile_rows['assoc_name'][~complete]))})
-    """
-    )
+    if sync:
+        db.execute(
+            f"""
+            UPDATE assoc_mosaic_combine
+            SET status=1, ctime={time.time()}
+            WHERE subtile_prefix = '{subtile_prefix}'
+            AND filter = '{filter}'
+            AND assoc_name in ({','.join(db.quoted_strings(tile_rows['assoc_name'][~complete]))})
+        """
+        )
 
     out = get_subtile_cutout_wcs(**tile_rows[0])
     wcs = out["wcs"]
@@ -539,7 +556,7 @@ def process_subtile(
     outh["NASSOC"] += len(tile_rows[~complete])
 
     s3url = (
-        "s3://grizli-v2/assoc_mosaic/{version}/{assoc_name}-{filter}_drc_{ext}.fits.gz"
+        "s3://grizli-v2/assoc_mosaic/{version}/{assoc_name}-{filter}_{driz}_{ext}.fits.gz"
     )
 
     for i, row in enumerate(tile_rows[~complete]):
@@ -551,7 +568,11 @@ def process_subtile(
         open_files = {}
         for ext in ["sci", "wht", "var"]:
             s3_assoc = s3url.format(
-                version=version, assoc_name=row["assoc_name"], filter=filter, ext=ext
+                version=version,
+                assoc_name=row["assoc_name"],
+                filter=filter,
+                driz=driz,
+                ext=ext
             ).lower()
 
             local_files[ext] = os.path.basename(s3_assoc)
@@ -604,21 +625,21 @@ def process_subtile(
     xvar[den <= 0] = 0
 
     pyfits.writeto(
-        f"{subtile_prefix}-{filter.lower()}_drc_sci.fits.gz",
+        f"{subtile_prefix}-{filter.lower()}_{driz}_sci.fits.gz",
         data=xsci,
         header=outh,
         overwrite=True,
     )
 
     pyfits.writeto(
-        f"{subtile_prefix}-{filter.lower()}_drc_var.fits.gz",
+        f"{subtile_prefix}-{filter.lower()}_{driz}_var.fits.gz",
         data=xvar,
         header=outh,
         overwrite=True,
     )
 
     pyfits.writeto(
-        f"{subtile_prefix}-{filter.lower()}_drc_wht.fits.gz",
+        f"{subtile_prefix}-{filter.lower()}_{driz}_wht.fits.gz",
         data=den,
         header=outh,
         overwrite=True,
@@ -626,28 +647,29 @@ def process_subtile(
 
     clean_files += glob.glob(f"{subtile_prefix}-{filter.lower()}*fits.gz")
 
-    for ext in ["sci", "wht", "var"]:
-        file_i = local_file.replace("_sci.fits", f"_{ext}.fits")
+    if sync:
+        for ext in ["sci", "wht", "var"]:
+            file_i = local_file.replace("_sci.fits", f"_{ext}.fits")
 
-        msg = f"Send {file_i} to s3://{bucket}/{object_path}"
-        utils.log_comment(utils.LOGFILE, msg, verbose=True)
+            msg = f"Send {file_i} to s3://{bucket}/{object_path}"
+            utils.log_comment(utils.LOGFILE, msg, verbose=True)
 
-        upload_to_s3(
-            file_i,
-            bucket,
-            object_name=None,
-            object_path=object_path,
-            ExtraArgs={"ACL": "public-read"},
-            content_types={
-                "png": "image/png",
-                "jpg": "image/jpeg",
-                "gif": "image/gif",
-                "fits": "application/fits",
-                "csv": "text/csv",
-            },
-            verbose=False,
-            # **kwargs,
-        )
+            upload_to_s3(
+                file_i,
+                bucket,
+                object_name=None,
+                object_path=object_path,
+                ExtraArgs={"ACL": "public-read"},
+                content_types={
+                    "png": "image/png",
+                    "jpg": "image/jpeg",
+                    "gif": "image/gif",
+                    "fits": "application/fits",
+                    "csv": "text/csv",
+                },
+                verbose=False,
+                # **kwargs,
+            )
 
     if clean:
         for file_ in clean_files:
@@ -656,15 +678,16 @@ def process_subtile(
                 utils.log_comment(utils.LOGFILE, msg, verbose=True)
                 os.remove(file_)
 
-    db.execute(
-        f"""
-        UPDATE assoc_mosaic_combine
-        SET status=2, ctime={time.time()}
-        WHERE subtile_prefix = '{subtile_prefix}'
-        AND filter = '{filter}'
-        AND assoc_name in ({','.join(db.quoted_strings(tile_rows['assoc_name'][~complete]))})
-    """
-    )
+    if sync:
+        db.execute(
+            f"""
+            UPDATE assoc_mosaic_combine
+            SET status=2, ctime={time.time()}
+            WHERE subtile_prefix = '{subtile_prefix}'
+            AND filter = '{filter}'
+            AND assoc_name in ({','.join(db.quoted_strings(tile_rows['assoc_name'][~complete]))})
+        """
+        )
 
     return True
 
@@ -773,17 +796,26 @@ def make_subtile_catalog(
 
     unf = utils.Unique(tile_rows["filter"])
 
-    s3_path = "s3://{bucket}/{object_path}/{subtile_prefix}-{filter}_drc_{ext}.fits.gz"
+    s3_path = "s3://{bucket}/{object_path}/{subtile_prefix}-{filter}_{driz}_{ext}.fits.gz"
 
     clean_files = []
 
     for filter in unf.values:
+        if filter.lower() in [
+            'f560w', 'f770w', 'f1000w', 'f1130w', 'f1280w',
+            'f1500w', 'f1800w', 'f2100w', 'f2550w'
+        ]:
+            driz = 'drz'
+        else:
+            driz = 'drc'
+
         for ext in ["sci", "wht", "var"]:
             local_file_i = s3_path.format(
                 bucket=bucket,
                 object_path=object_path,
                 subtile_prefix=subtile_prefix,
                 filter=filter,
+                driz=driz,
                 ext=ext,
             ).lower()
 
