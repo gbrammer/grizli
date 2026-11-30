@@ -101,19 +101,21 @@ def parse_global_tiles(pad_arcsec=10.24, rows=None):
         for i in range(sub_i.min(), sub_i.max() + 1):
             for j in range(sub_j.min(), sub_j.max() + 1):
                 slx = slice(
-                    *np.clip(
-                        [i * tile_npix - pad, (i + 1) * tile_npix + pad],
-                        0,
-                        wtile.pixel_shape[0],
-                    )
+                    i * tile_npix - pad, (i + 1) * tile_npix + pad
+                    # *np.clip(
+                    #     [i * tile_npix - pad, (i + 1) * tile_npix + pad],
+                    #     0,
+                    #     wtile.pixel_shape[0],
+                    # )
                 )
 
                 sly = slice(
-                    *np.clip(
-                        [j * tile_npix - pad, (j + 1) * tile_npix + pad],
-                        0,
-                        wtile.pixel_shape[0],
-                    )
+                    j * tile_npix - pad, (j + 1) * tile_npix + pad
+                    # *np.clip(
+                    #     [j * tile_npix - pad, (j + 1) * tile_npix + pad],
+                    #     0,
+                    #     wtile.pixel_shape[0],
+                    # )
                 )
 
                 # if 0:
@@ -349,6 +351,40 @@ def get_subtile_cutout_wcs(
         pixscale=pixscale_mas / 1000.0,
         get_hdu=False,
     )
+
+    # Handle (bug) case where slice starts negative
+    pad_wcs = False
+
+    if subtile_ystart < 0:
+        pad_y = -subtile_ystart
+        pad_wcs = True
+        subtile_ystart += pad_y
+        subtile_ystop += pad_y
+    else:
+        pad_y = 0
+
+    if subtile_xstart < 0:
+        pad_x = -subtile_xstart
+        pad_wcs = True
+        subtile_xstart += pad_x
+        subtile_xstop += pad_x
+    else:
+        pad_x = 0
+
+    if pad_wcs:
+        msg = (
+            "visit_mosaic.get_subtile_cutout_wcs: "
+            + f"! pad WCS with ({pad_x}, {pad_y}) pixels !"
+        )
+        utils.log_comment(utils.LOGFILE, msg, verbose=True)
+
+        htile["CRPIX1"] += pad_x
+        htile["CRPIX2"] += pad_y
+
+        htile["NAXIS1"] += pad_x
+        htile["NAXIS2"] += pad_y
+
+        wtile = pywcs.WCS(htile)
 
     slx, sly = slice(subtile_xstart, subtile_xstop), slice(
         subtile_ystart, subtile_ystop
