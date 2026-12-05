@@ -2992,6 +2992,7 @@ def multiband_catalog(field_root='j142724+334246', threshold=1.8, detection_back
 
         source_xy = tab['X_WORLD'], tab['Y_WORLD'], aseg, aseg_id
         aseg_half = None
+        aseg_double = None
     else:
         source_xy = tab['X_WORLD'], tab['Y_WORLD']
 
@@ -3064,11 +3065,21 @@ def multiband_catalog(field_root='j142724+334246', threshold=1.8, detection_back
                 sci.close()
                 del(sci)
 
-                if sci_shape[0] != aseg.shape[0]:
+                if sci_shape[0] == aseg.shape[0]:
+                    source_xy = (tab['X_WORLD'], tab['Y_WORLD'],
+                                 aseg, aseg_id)
+
+                elif sci_shape[0] == 2 * aseg.shape[0]:
+
                     msg = '# filt={0}, need half-size segmentation image'
                     msg += ', shapes sci:{1} seg:{2}'
-                    print(msg.format(filt, sci_shape, aseg.shape))
-                    
+                    # print(msg.format(filt, sci_shape, aseg.shape))
+                    utils.log_comment(
+                        utils.LOGFILE,
+                        msg.format(filt, sci_shape, aseg.shape),
+                        verbose=True
+                    )
+
                     if aseg_half is None:
                         aseg_half = np.zeros(sci_shape, dtype=aseg.dtype)
                         for i in [0, 1]:
@@ -3077,9 +3088,32 @@ def multiband_catalog(field_root='j142724+334246', threshold=1.8, detection_back
 
                     source_xy = (tab['X_WORLD'], tab['Y_WORLD'],
                                  aseg_half, aseg_id)
-                else:
+
+                elif sci_shape[0] == aseg.shape[0] / 2:
+                    msg = '# filt={0}, need 2x undersampled segmentation image'
+                    msg += ', shapes sci:{1} seg:{2}'
+                    utils.log_comment(
+                        utils.LOGFILE,
+                        msg.format(filt, sci_shape, aseg.shape),
+                        verbose=True
+                    )
+
+                    if aseg_double is None:
+                        aseg_double = np.zeros(sci_shape, dtype=aseg.dtype)
+                        for i in [0, 1]:
+                            for j in [0, 1]:
+                                aseg_double = np.maximum(
+                                    aseg_double,
+                                    aseg[i::2, j::2]
+                                )
+
                     source_xy = (tab['X_WORLD'], tab['Y_WORLD'],
-                                 aseg, aseg_id)
+                                 aseg_double, aseg_id)
+                else:
+                    msg = f"# {filt} image {sci_shape} and seg {aseg.shape}"
+                    msg += " shapes don't match within factors of 2"
+                    utils.log_comment(utils.LOGFILE, msg, verbose=True)
+                    continue
 
             filter_tab = prep.make_SEP_catalog(
                 root=root,
