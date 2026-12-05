@@ -801,11 +801,13 @@ def make_subtile_catalog(
     count_only=False,
     avoid_overlap=True,
     clean=True,
+    sync=True,
     bucket="grizli-v2",
     comb=DEFAULT_FILTER_COMBINATIONS,
     block_filters=DEFAULT_BLOCK_FILTERS,
     bkg_params={"bw": 50, "bh": 50, "fw": 3, "fh": 3, "pixel_scale": 0.04},
     threshold=1.5,
+    **kwargs,
 ):
     """
     Make a catalog of all available filters for a particular subtile
@@ -831,6 +833,13 @@ def make_subtile_catalog(
             ORDER BY count(distinct(filter)) desc, subtile_prefix
         """
         )
+
+    if sync:
+        db.execute(f"""
+            UPDATE assoc_mosaic_catalog
+            SET status = 1, ctime={time.time()}
+            WHERE subtile_prefix = '{subtile_prefix}'
+        """)
 
     tile_rows = db.SQL(
         f"""
@@ -917,35 +926,51 @@ def make_subtile_catalog(
     cat_files.sort()
 
     for file_ in cat_files:
-        msg = f"Send {file_} to s3://{bucket}/{object_path}"
-        utils.log_comment(utils.LOGFILE, msg, verbose=True)
 
-        upload_to_s3(
-            file_,
-            bucket,
-            object_name=None,
-            object_path=object_path,
-            ExtraArgs={"ACL": "public-read"},
-            content_types={
-                "png": "image/png",
-                "jpg": "image/jpeg",
-                "gif": "image/gif",
-                "fits": "application/fits",
-                "csv": "text/csv",
-            },
-            verbose=False,
-            # **kwargs,
-        )
+        if sync:
+            msg = f"Send {file_} to s3://{bucket}/{object_path}"
+            utils.log_comment(utils.LOGFILE, msg, verbose=True)
+
+            upload_to_s3(
+                file_,
+                bucket,
+                object_name=None,
+                object_path=object_path,
+                ExtraArgs={"ACL": "public-read"},
+                content_types={
+                    "png": "image/png",
+                    "jpg": "image/jpeg",
+                    "gif": "image/gif",
+                    "fits": "application/fits",
+                    "csv": "text/csv",
+                },
+                verbose=False,
+                # **kwargs,
+            )
+        else:
+            msg = f"(Send {file_} to s3://{bucket}/{object_path})"
+            utils.log_comment(utils.LOGFILE, msg, verbose=True)
+            pass
 
         clean_files.append(os.path.basename(file_))
 
     clean_files.sort()
+
     if clean:
         for file_ in clean_files:
             if os.path.exists(file_):
                 msg = f"    rm {file_}"
                 utils.log_comment(utils.LOGFILE, msg, verbose=True)
                 os.remove(file_)
+
+    if sync:
+        db.execute(f"""
+            UPDATE assoc_mosaic_catalog
+            SET status = 2, ctime={time.time()}
+            WHERE subtile_prefix = '{subtile_prefix}'
+        """)
+
+    os.remove(lock_file)
 
     return result
 
