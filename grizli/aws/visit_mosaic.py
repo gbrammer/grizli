@@ -628,7 +628,7 @@ def process_subtile(
             ).lower()
 
             local_files[ext] = os.path.basename(s3_assoc)
-            clean_files.append(local_files[ext].copy())
+            clean_files.append(local_files[ext] + '')
 
             if S3_MOUNTPOINT is not None:
                 local_files[ext] = os.path.join(
