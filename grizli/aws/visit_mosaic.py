@@ -554,7 +554,7 @@ def process_subtile(
 
     if complete.sum() > 0:
         if S3_MOUNTPOINT is not None:
-            local_file = os.path.join(S3_MOUNTPOINT, local_file[5:])
+            local_file = os.path.join(S3_MOUNTPOINT, remote_file[5:])
         else:
             for ext in ["sci", "wht", "var"]:
                 local_file_i = s3_path.format(
@@ -632,7 +632,7 @@ def process_subtile(
 
             if S3_MOUNTPOINT is not None:
                 local_files[ext] = os.path.join(
-                    S3_MOUNTPOINT, local_files[ext][5:]
+                    S3_MOUNTPOINT, s3_assoc[5:]
                 )
 
             if not os.path.exists(local_files[ext]):
