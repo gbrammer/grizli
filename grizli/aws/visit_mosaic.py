@@ -740,6 +740,9 @@ def process_subtile(
                 msg = f"    rm {file_}"
                 utils.log_comment(utils.LOGFILE, msg, verbose=True)
                 os.remove(file_)
+            else:
+                msg = f"    rm {file_} (not found)"
+                utils.log_comment(utils.LOGFILE, msg, verbose=True)
 
     if sync:
         db.execute(
