@@ -711,7 +711,7 @@ def process_subtile(
         # with writing files
         for ext in ["sci", "wht", "var"]:
             # file_i = local_file.replace("_sci.fits", f"_{ext}.fits")
-            file_i = file_prefix + f"_{ext}.fits"
+            file_i = file_prefix + f"_{ext}.fits.gz"
 
             msg = f"Send {file_i} to s3://{bucket}/{object_path}"
             utils.log_comment(utils.LOGFILE, msg, verbose=True)
