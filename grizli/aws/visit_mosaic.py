@@ -24,6 +24,7 @@ SUBTILE_N = 62
 SUBTILE_NPIX = 1024 + 2048
 SUBTILE_REF_SCALE = 0.08
 
+S3_MOUNTPOINT = os.getenv("S3_MOUNTPOINT", None)
 
 def prepare_tiles():
     from grizli.aws import tile_mosaic
@@ -552,21 +553,24 @@ def process_subtile(
     clean_files = []
 
     if complete.sum() > 0:
-        for ext in ["sci", "wht", "var"]:
-            local_file_i = s3_path.format(
-                bucket=bucket,
-                object_path=object_path,
-                subtile_prefix=subtile_prefix,
-                filter=filter,
-                driz=driz,
-                ext=ext,
-            ).lower()
+        if S3_MOUNTPOINT is not None:
+            local_file = os.path.join(S3_MOUNTPOINT, local_file[5:])
+        else:
+            for ext in ["sci", "wht", "var"]:
+                local_file_i = s3_path.format(
+                    bucket=bucket,
+                    object_path=object_path,
+                    subtile_prefix=subtile_prefix,
+                    filter=filter,
+                    driz=driz,
+                    ext=ext,
+                ).lower()
 
-            if not os.path.exists(os.path.basename(local_file_i)):
-                msg = f"    Fetch {local_file_i}"
-                utils.log_comment(utils.LOGFILE, msg, verbose=True)
+                if not os.path.exists(os.path.basename(local_file_i)):
+                    msg = f"    Fetch {local_file_i}"
+                    utils.log_comment(utils.LOGFILE, msg, verbose=True)
 
-                download_from_s3(local_file_i, overwrite=True)
+                    download_from_s3(local_file_i, overwrite=True)
 
         msg = f"process_subtile: Restart from {local_file}"
         utils.log_comment(utils.LOGFILE, msg, verbose=True)
@@ -624,7 +628,12 @@ def process_subtile(
             ).lower()
 
             local_files[ext] = os.path.basename(s3_assoc)
-            clean_files.append(local_files[ext])
+            clean_files.append(local_files[ext].copy())
+
+            if S3_MOUNTPOINT is not None:
+                local_files[ext] = os.path.join(
+                    S3_MOUNTPOINT, local_files[ext][5:]
+                )
 
             if not os.path.exists(local_files[ext]):
                 msg = f"    download {s3_assoc}"
@@ -659,9 +668,9 @@ def process_subtile(
         for ext in open_files:
             open_files[ext].close()
 
-        if clean:
+        if clean & (S3_MOUNTPOINT is None):
             for ext in local_files:
-                file_ = local_files[ext]
+                file_ = os.path.basename(local_files[ext])
                 if os.path.exists(file_):
                     msg = f"    rm {file_}"
                     utils.log_comment(utils.LOGFILE, msg, verbose=True)
@@ -693,11 +702,16 @@ def process_subtile(
         overwrite=True,
     )
 
+    file_prefix = f"{subtile_prefix}-{filter.lower()}_{driz}"
+
     clean_files += glob.glob(f"{subtile_prefix}-{filter.lower()}*fits.gz")
 
     if sync:
+        # Still need to upload because S3_MOUNTPOINT doesn't always work well
+        # with writing files
         for ext in ["sci", "wht", "var"]:
-            file_i = local_file.replace("_sci.fits", f"_{ext}.fits")
+            # file_i = local_file.replace("_sci.fits", f"_{ext}.fits")
+            file_i = file_prefix + f"_{ext}.fits"
 
             msg = f"Send {file_i} to s3://{bucket}/{object_path}"
             utils.log_comment(utils.LOGFILE, msg, verbose=True)
@@ -720,7 +734,8 @@ def process_subtile(
             )
 
     if clean:
-        for file_ in clean_files:
+        for clean_file_ in clean_files:
+            file_ = os.path.basename(clean_file_)
             if os.path.exists(file_):
                 msg = f"    rm {file_}"
                 utils.log_comment(utils.LOGFILE, msg, verbose=True)
