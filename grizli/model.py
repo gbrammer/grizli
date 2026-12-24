@@ -454,7 +454,10 @@ class GrismDisperser(object):
 
         self.dxpix = self.dx - self.dx[0] + self.x0[1]  # + 1
         try:
-            self.flat_index = self.idx[dyc + self.x0[0], self.dxpix]
+            # Keep the indices of rows below the array negative, so that they
+            # don't wrap around to the top
+            row = dyc + self.x0[0]
+            self.flat_index = self.idx[row, self.dxpix] - (row < 0) * self.idx.size
         except IndexError:
             # print('Index Error', id, dyc.dtype, self.dxpix.dtype, self.x0[0], self.xc, self.yc, self.beam, self.ytrace_beam.max(), self.ytrace_beam.min())
             raise IndexError
@@ -535,7 +538,10 @@ class GrismDisperser(object):
         self.yfrac_beam = self.ytrace_beam - np.floor(self.ytrace_beam)
 
         try:
-            self.flat_index = self.idx[dyc + self.x0[0], self.dxpix]
+            # Keep the indices of rows below the array negative, so that they
+            # don't wrap around to the top
+            row = dyc + self.x0[0]
+            self.flat_index = self.idx[row, self.dxpix] - (row < 0) * self.idx.size
         except IndexError:
             # print 'Index Error', id, self.x0[0], self.xc, self.yc, self.beam, self.ytrace_beam.max(), self.ytrace_beam.min()
             raise IndexError
