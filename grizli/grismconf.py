@@ -1450,7 +1450,9 @@ class TransformGrismconf(object):
             # print(f'polynomial offset: {poly(x,y):.3f}')
 
         elif "V4/NIRCAM_F444W_modA_R.conf" in self.conf_file:
-            trace_dy += -2.5
+            # -2.5 + 1, because the shift was measured with models that were
+            # one pixel too high (https://github.com/gbrammer/grizli/issues/304)
+            trace_dy += -1.5
 
             # Shifts derived from FRESCO
             coeffs = {
@@ -1475,7 +1477,8 @@ class TransformGrismconf(object):
             pass
 
         elif os.path.basename(self.conf_file) == "NIRCAM_F444W_modA_R.conf":
-            trace_dy += -2.5
+            # -2.5 + 1, see above
+            trace_dy += -1.5
         elif os.path.basename(self.conf_file) == "NIRCAM_F444W_modA_C.conf":
             trace_dy += -0.1
 

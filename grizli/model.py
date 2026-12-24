@@ -407,8 +407,9 @@ class GrismDisperser(object):
         self.ytrace_beam *= self.grow
 
         # Integer trace
-        # Add/subtract 20 for handling int of small negative numbers
-        dyc = np.asarray(self.ytrace_beam + 20, dtype=int) - 20 + 1
+        # Use floor because a cast to int truncates towards zero, which is
+        # one pixel too high for negative offsets
+        dyc = np.floor(self.ytrace_beam).astype(int) + 1
 
         # Account for pixel centering of the trace
         self.yfrac_beam = self.ytrace_beam - np.floor(self.ytrace_beam)
@@ -526,8 +527,9 @@ class GrismDisperser(object):
         self.ytrace_beam += yoffset
 
         # Integer trace
-        # Add/subtract 20 for handling int of small negative numbers
-        dyc = np.asarray(self.ytrace_beam + 20, dtype=int) - 20 + 1
+        # Use floor because a cast to int truncates towards zero, which is
+        # one pixel too high for negative offsets
+        dyc = np.floor(self.ytrace_beam).astype(int) + 1
 
         # Account for pixel centering of the trace
         self.yfrac_beam = self.ytrace_beam - np.floor(self.ytrace_beam)
