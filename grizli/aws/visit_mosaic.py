@@ -813,6 +813,7 @@ DEFAULT_BLOCK_FILTERS = [
     "F210M-CLEAR",
 ]
 
+
 def make_subtile_catalog(
     subtile_prefix="tile-2582x30y36",
     version="v7.0",
@@ -992,5 +993,217 @@ def make_subtile_catalog(
 
     return result
 
+
+def roman_skycell_wcsheader(cell, x, y, skycell_step_pix=4800, cell_size=5000, wcsf=None):
+    """
+    Get a FITS WCS header for a Roman skytile
+    """
+    from grizli import utils
+
+    if wcsf is None:
+        pscale = cell["pixel_scale"] * 3600
+
+        wcshf, wcsf = utils.make_wcsheader(
+            cell["ra_tangent"], cell["dec_tangent"],
+            size=(cell["nx"] * pscale, cell["ny"] * pscale),
+            pixscale=pscale
+        )
+
+    x0 = int((x - 50 - 0.) * skycell_step_pix)
+    y0 = int((y - 50 - 0.) * skycell_step_pix)
+    x0t = int(x0 + int(cell['x_tangent'] + 0.5)) + 1
+    y0t = int(y0 + int(cell['y_tangent'] + 0.5)) + 1
+
+    slx = slice(x0t - cell_size//2, x0t + cell_size//2)
+    sly = slice(y0t - cell_size//2, y0t + cell_size//2)
+    slh = utils.get_wcs_slice_header(wcsf, slx, sly)
+
+    cell_name = f"{cell['name']}x{x}y{y}"
+    slh["SKYCELL"] = cell_name
+
+    return slh
+
+
+class RomanSkycells():
+    """
+    Fast lookup of Roman skycells without the large CRDS roman_wfi_skycells
+    reference file
+    """
+    skycell_step = 4.4 # arcmin
+    skycell_width = 4.58
+    skycell_pad = skycell_width / skycell_step
+    skycell_step_pix = 4800
+    skycell_size = 5000
+
+    def __init__(self):
+        """
+        """
+        from grizli import utils
+        data_path = os.path.dirname(utils.__file__)
+        self.roman_tile_file = os.path.join(
+            data_path, "data/roman/roman_wfi_skycells_0002_tiles.csv"
+        )
+
+        self.roman_cells = utils.read_catalog(self.roman_tile_file)
+
+
+    def skycells_from_position(self, ra=150.2, dec=2.5, size=300, theta=0, **kwargs):
+        """
+        """
+        from grizli import utils
+        wcsh, wcs = utils.make_wcsheader(
+            ra=ra, dec=dec, size=size, theta=theta,
+            pixscale=size/256,
+        )
+        footprint = utils.SRegion(wcs).xy[0]
+        result = self(footprint, **kwargs)
+        return result
+
+
+    def __call__(self, footprint, pad_slice=4, verbose=True, plot=False, labels=True):
+        """
+        Compute Roman skytiles that overlap with a celestial footprint
+        """
+        import matplotlib.pyplot as plt
+
+        import astropy.wcs as pywcs
+
+        mi = footprint.min(axis=0)
+        ma = footprint.max(axis=0)
+
+        cells = self.roman_cells[
+            (self.roman_cells["ra_max"] > mi[0])
+            & (self.roman_cells["ra_min"] < ma[0])
+            & (self.roman_cells["dec_max"] > mi[1])
+            & (self.roman_cells["dec_min"] < ma[1])
+        ]
+
+        footprint_sr = utils.SRegion(footprint)
+
+        result = {
+            "input": footprint_sr,
+            "header": {},
+            "footprint": {},
+            "slice": {},
+        }
+
+        if plot:
+            fig, ax = plt.subplots(1,1,figsize=(8,8))
+            ax.plot(*footprint.T, color='0.5', alpha=0.)
+            footprint_sr.add_patch_to_axis(ax, fc='0.2', ec='None', alpha=0.25)
+
+            cosd = np.cos(footprint.mean(axis=0)[1]/180*np.pi)
+            ax.set_aspect(1./cosd)
+
+        cell_colors = plt.cm.rainbow(np.linspace(0, 1, len(cells)))
+        if len(cells) == 1:
+            cell_colors = ['steelblue']
+        elif len(cells) == 2:
+            cell_colors = ['steelblue', 'orange']
+
+        for cell_i, cell in enumerate(cells):
+            pscale = cell["pixel_scale"] * 3600
+
+            # Tiles relative to x50y50
+            wcsh, wcs = utils.make_wcsheader(
+                cell["ra_tangent"], cell["dec_tangent"],
+                size=(cell["nx"] * pscale, cell["ny"] * pscale),
+                pixscale=pscale * self.skycell_step_pix / 8
+            )
+
+            cxy = np.array(wcs.all_world2pix(*footprint.T, 0)) / 8
+            cxy0 = np.array(wcs.all_world2pix(cell["ra_tangent"], cell["dec_tangent"], 0)) / 8
+
+            cxcell = (cxy - cxy0[:, None]) + 50.5
+
+            xtile = np.unique(cxcell[0].astype(int))
+            ytile = np.unique(cxcell[1].astype(int))
+
+            if verbose:
+                print(cell["name"], xtile, ytile)
+
+            # Slices of the full tile footprint
+            pscale = cell["pixel_scale"] * 3600
+
+            wcshf, wcsf = utils.make_wcsheader(
+                cell["ra_tangent"], cell["dec_tangent"],
+                size=(cell["nx"] * pscale, cell["ny"] * pscale),
+                pixscale=pscale
+            )
+
+            for xtile_i in range(xtile.min(), xtile.max() + 1):
+                for ytile_i in range(ytile.min(), ytile.max() + 1):
+                    if (xtile_i < 26) | (xtile_i > 74) | (ytile_i < 30) | (ytile_i > 70):
+                        continue
+
+                    slh = roman_skycell_wcsheader(
+                        cell, xtile_i, ytile_i,
+                        skycell_step_pix=self.skycell_step_pix,
+                        cell_size=self.skycell_size,
+                        wcsf=wcsf,
+                    )
+                    cell_name = slh["SKYCELL"]
+
+                    slw = pywcs.WCS(slh)
+                    tile_sr = utils.SRegion(slw)
+
+                    overlaps = footprint_sr.shapely[0].intersects(
+                        tile_sr.shapely[0]
+                    )
+
+                    if plot:
+                        tile_sr.add_patch_to_axis(
+                            ax,
+                            fc=(cell_colors[cell_i] if overlaps else '0.9'),
+                            ec='None',
+                            alpha=0.2
+                        )
+
+                        if overlaps & labels:
+                            tile_sr_xy = tile_sr.centroid[0]
+                            ax.text(
+                                tile_sr_xy[0], tile_sr_xy[1] + cell_i * 1./60,
+                                cell_name,
+                                fontsize=7,
+                                ha="center", va="center"
+                            )
+
+                    if overlaps:
+                        result["header"][cell_name] = slh
+                        result["footprint"][cell_name] = tile_sr
+
+                        footprint_xy = np.array(
+                            slw.all_world2pix(*footprint.T, 0)
+                        )
+
+                        fmi = np.clip(
+                            np.floor(footprint_xy.min(axis=1)) - pad_slice,
+                            0, self.skycell_size
+                        )
+
+                        fma = np.clip(
+                            np.ceil(footprint_xy.max(axis=1)) + pad_slice,
+                            0, self.skycell_size
+                        )
+
+                        result["slice"][cell_name] = (
+                            slice(int(fmi[0]), int(fma[0])),
+                            slice(int(fmi[1]), int(fma[1])),
+                        )
+
+                    if verbose > 1:
+                        print(
+                            cell_name, x0t, y0t, slh['CRPIX1'], slh['CRPIX2'],
+                            overlaps
+                        )
+
+        if plot:
+            ax.set_xlim(*ax.get_xlim()[::-1])
+        else:
+            fig = None
+
+        result["fig"] = fig
+
+        return result
 
 ### TBD: make catalogs and detection images.  Photometry by epoch?
